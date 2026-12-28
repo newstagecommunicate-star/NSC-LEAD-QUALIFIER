@@ -1,0 +1,84 @@
+name: Windows portable EXE
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.py'
+      - 'index.html'
+      - 'requirements.txt'
+      - '.github/workflows/windows-portable.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pyinstaller==6.16.0
+      - name: Run unit tests
+        run: python -m unittest -v
+      - name: Browser integration test
+        run: python smoke_ui.py
+      - name: Build portable
+        run: python -m PyInstaller --onefile --clean --noconfirm --noupx --name NSC-Lead-Qualifier --collect-all playwright --add-data "index.html:." app.py
+      - name: Smoke test frozen EXE
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path dist/NSC-Lead-Qualifier.exe).Path
+          $dataDir = Join-Path $env:RUNNER_TEMP "nsc-smoke-project"
+          $p = Start-Process -FilePath $exe -ArgumentList '--no-browser','--port','18765','--data-dir',"`"$dataDir`"" -PassThru
+          try {
+            $health = $null
+            for ($i=0; $i -lt 90; $i++) {
+              try {
+                $health = Invoke-RestMethod 'http://127.0.0.1:18765/health' -TimeoutSec 2
+                if ($health.status -eq 'ok') { break }
+              } catch { Start-Sleep -Seconds 1 }
+            }
+            if ($health.version -ne '0.3.0') { throw 'Frozen executable failed to start.' }
+            $page = Invoke-WebRequest 'http://127.0.0.1:18765/'
+            $match = [regex]::Match($page.Content, 'const token="([^"]+)"')
+            if (!$match.Success) { throw 'Missing UI/token' }
+            $headers = @{'X-NSC-Token'=$match.Groups[1].Value}
+            $csv = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("website,name`nexample.com,Example"))
+            $import = Invoke-RestMethod 'http://127.0.0.1:18765/api/import' -Method Post -ContentType 'application/json' -Headers $headers -Body (@{filename='test.csv'; data=$csv; market='US'} | ConvertTo-Json)
+            if ($import.valid -ne 1) { throw 'Frozen import failed' }
+            Invoke-RestMethod 'http://127.0.0.1:18765/api/grade' -Method Post -ContentType 'application/json' -Headers $headers -Body '{"id":1,"score":25}' | Out-Null
+            $state = Invoke-RestMethod 'http://127.0.0.1:18765/api/state' -Headers $headers
+            if ($state.counts.candidate -ne 1) { throw 'Frozen candidate workflow failed' }
+            $export = Invoke-RestMethod 'http://127.0.0.1:18765/api/export' -Method Post -ContentType 'application/json' -Headers $headers -Body '{"qualified":true}'
+            if ($export.count -ne 1 -or $export.csv -notmatch 'example.com') { throw 'Frozen export failed' }
+            Write-Host 'Frozen EXE: health, UI, import, grade, export passed.'
+          } finally {
+            if (!$p.HasExited) { taskkill.exe /PID $p.Id /T /F | Out-Null }
+          }
+      - name: Compress and checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash dist/NSC-Lead-Qualifier.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  NSC-Lead-Qualifier.exe" | Set-Content -Encoding ascii dist/SHA256.txt
+          Compress-Archive -Path dist/NSC-Lead-Qualifier.exe,dist/SHA256.txt,README.md -DestinationPath dist/NSC-Lead-Qualifier-Windows-x64.zip
+          Get-ChildItem dist | Select-Object Name,Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NSC-Lead-Qualifier-Windows-x64
+          path: |
+            dist/NSC-Lead-Qualifier.exe
+            dist/NSC-Lead-Qualifier-Windows-x64.zip
+            dist/SHA256.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v0.3.0-portable-${{ github.run_number }}"
+          gh release create $tag dist/NSC-Lead-Qualifier.exe dist/NSC-Lead-Qualifier-Windows-x64.zip dist/SHA256.txt --target "${{ github.sha }}" --title "NSC Lead Qualifier 0.3.0 Portable (Windows x64)" --notes "Mass lead qualification: CSV/XLSX, local screenshot/vision analysis, bounded bulk DataForSEO, optional Serper and qualified CSV export. Edge/Chrome required; local Ollama optional for automated vision. Unsigned EXE. Vendor tests simulated; no live credentials."
