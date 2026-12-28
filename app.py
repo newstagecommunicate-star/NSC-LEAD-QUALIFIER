@@ -235,7 +235,7 @@ def main():
     ap=argparse.ArgumentParser();ap.add_argument("--port",type=int,default=8765);ap.add_argument("--no-browser",action="store_true");ap.add_argument("--data-dir",default=str(Path.home()/".nsc-lead-qualifier"));args=ap.parse_args()
     server=ThreadingHTTPServer(("127.0.0.1",args.port),Handler);server.token=secrets.token_urlsafe(32);server.project=Project(args.data_dir)
     url=f"http://127.0.0.1:{server.server_port}/"
-    print(f"NSC Lead Qualifier {VERSION}: {url}\nZamknij okno, aby zatrzymać aplikację.",flush=True)
+    print(f"NSC Lead Qualifier {VERSION}: {url}\nClose this window to stop the application.",flush=True)
     if not args.no_browser:webbrowser.open(url)
     try:server.serve_forever()
     except KeyboardInterrupt:pass

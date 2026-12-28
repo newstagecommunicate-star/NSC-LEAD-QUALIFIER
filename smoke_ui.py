@@ -10,6 +10,7 @@ def main():
         p=subprocess.Popen([sys.executable,"app.py","--no-browser","--port","18767","--data-dir",tmp],stdout=subprocess.DEVNULL)
         try:
             for i in range(50):
+                if p.poll() is not None: raise RuntimeError(f"Local app exited with {p.returncode}")
                 try:
                     with urlopen("http://127.0.0.1:18767/health",timeout=1) as response:
                         if response.status==200:break
