@@ -184,9 +184,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status);self.send_header("Content-Type",kind);self.send_header("Content-Length",str(len(body)))
         self.send_header("Cache-Control","no-store");self.send_header("X-Content-Type-Options","nosniff");self.send_header("Referrer-Policy","no-referrer")
         self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
-        self.end_headers()
-        try:self.wfile.write(body)
-        except (BrokenPipeError,ConnectionResetError):pass
+        try:
+            self.end_headers();self.wfile.write(body)
+        except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):pass
     def j(self,status,value):self.send(status,json.dumps(value,ensure_ascii=False).encode(),"application/json; charset=utf-8")
     def host_ok(self):return self.headers.get("Host") in (f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}")
     def token_ok(self):

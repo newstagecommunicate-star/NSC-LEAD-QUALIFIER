@@ -2,7 +2,7 @@
 import subprocess,sys,tempfile,time
 from pathlib import Path
 from urllib.request import urlopen
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect
 from renderer import Capturer
 
 def main():
@@ -27,16 +27,16 @@ def main():
                 page.locator("#manualScore").fill("20")
                 page.locator("#manualIssues").fill("Small text")
                 page.locator("#saveGrade").click()
-                page.wait_for_function("document.getElementById('mCandidate').textContent==='1'")
+                expect(page.locator("#mCandidate")).to_have_text("1",timeout=15000)
                 page.locator("#filter").select_option("candidate")
-                page.wait_for_function("document.querySelectorAll('#rows tr').length===1")
+                expect(page.locator("#rows tr")).to_have_count(1,timeout=15000)
                 with page.expect_download() as download:page.locator("#exportCandidates").click()
                 text=download.value.path().read_text(encoding="utf-8-sig")
                 assert "example.com" in text and "example.org" not in text
                 assert not errors,errors
                 # Verify headless engine can produce a screenshot of a controlled fixture.
-                page.set_content("<h1>NSC screenshot fixture</h1>")
-                image=page.screenshot(type="jpeg");assert image[:2]==b"\xff\xd8" and len(image)>100
+                fixture=cap.browser.new_page();fixture.set_content("<h1>NSC screenshot fixture</h1>")
+                image=fixture.screenshot(type="jpeg");assert image[:2]==b"\xff\xd8" and len(image)>100
                 print("Browser UI: import, manual grade, filter, qualified CSV and screenshot passed.")
         finally:
             p.terminate();p.wait(timeout=10)
